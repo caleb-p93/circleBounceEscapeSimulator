@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Layered Circle Breakout V9</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #0a0a0a, #1a0a2e, #16213e);
+            color: white;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+        
+        #gameContainer {
+            position: relative;
+            border: 3px solid #00ff88;
+            border-radius: 15px;
+            box-shadow: 0 0 40px rgba(0, 255, 136, 0.4);
+            background: radial-gradient(circle at center, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.7));
+        }
+        
+        #gameCanvas {
+            display: block;
+            border-radius: 12px;
+        }
+        
+        #info {
+            margin-top: 20px;
+            text-align: center;
+            background: linear-gradient(135deg, rgba(0, 255, 136, 0.1), rgba(0, 255, 200, 0.1));
+            padding: 20px;
+            border-radius: 15px;
+            border: 2px solid rgba(0, 255, 136, 0.3);
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.2);
+        }
+        
+        .stat {
+            margin: 8px 0;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        
+        .highlight {
+            color: #00ff88;
+            text-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
+            font-size: 20px;
+        }
+        
+        button {
+            margin-top: 15px;
+            padding: 12px 25px;
+            background: linear-gradient(45deg, #00ff88, #00cc99);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 255, 136, 0.3);
+        }
+        
+        button:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 25px rgba(0, 255, 136, 0.5);
+            background: linear-gradient(45deg, #00cc99, #00ff88);
+        }
+        
+        h1 {
+            text-align: center;
+            color: #00ff88;
+            text-shadow: 0 0 30px rgba(0, 255, 136, 0.8);
+            margin-bottom: 20px;
+            font-size: 2.5em;
+        }
+        
+        .progress-bar {
+            width: 300px;
+            height: 20px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+            margin: 10px auto;
+            border: 1px solid rgba(0, 255, 136, 0.5);
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00ff88, #00cc99);
+            border-radius: 10px;
+            transition: width 0.3s ease;
+            box-shadow: 0 0 10px rgba(0, 255, 136, 0.6);
+        }
+    </style>
+</head>
+<body>
+    <h1>🎯 Layered Circle Breakout V9</h1>
+    
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="700" height="700"></canvas>
+    </div>
+    
+    <div id="info">
+        <div class="stat">Circles Remaining: <span id="circlesLeft" class="highlight">50</span></div>
+        <div class="stat">Speed: <span id="speed" class="highlight">3.0</span></div>
+        <div class="stat">Breakthroughs: <span id="breakthroughs" class="highlight">0</span></div>
+        <div class="progress-bar">
+            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="stat">Progress: <span id="progress" class="highlight">0%</span></div>
+        <button onclick="resetSimulation()">🔄 Reset Simulation</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Game state
+        let ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 6,
+            vx: 3,
+            vy: 2,
+            speed: 3,
+            trail: [],
+            gravity: 0.15
+        };
+        
+        let circles = [];
+        let breakthroughCount = 0;
+        let animationTime = 0; // Add time tracking for oscillation
+        const totalCircles = 50;
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const maxRadius = Math.min(canvas.width, canvas.height) / 2 - 30;
+        
+        // Initialize circles
+        function initializeCircles() {
+            circles = [];
+            
+            // First circle has diameter of 5 times ball width (radius = 2.5 * ball diameter)
+            const firstCircleRadius = ball.radius * 5; // 5 times ball diameter means 5 times ball radius for radius
+            
+            // Calculate spacing for remaining circles
+            const remainingSpace = maxRadius - firstCircleRadius;
+            const spacingIncrement = remainingSpace / (totalCircles - 1);
+            
+            for (let i = 0; i < totalCircles; i++) {
+                let radius;
+                if (i === 0) {
+                    radius = firstCircleRadius;
+                } else {
+                    radius = firstCircleRadius + (spacingIncrement * i);
+                }
+                
+                // Gap size varies
+                const gapSize = Math.PI / 6 + Math.random() * Math.PI / 8;
+                
+                circles.push({
+                    radius: radius,
+                    baseGapSize: gapSize,
+                    active: true,
+                    hue: (i * 7) % 360, // Color variation
+                    opacity: 0.8,
+                    circleIndex: i // Store index for oscillation calculation
+                });
+            }
+        }
+        
+        // Calculate current gap position based on time (for active oscillation)
+        function getGapPosition(circle) {
+            // Calculate oscillating position: 20 degrees = π/9 radians (balanced oscillation)
+            const oscillationAmplitude = Math.PI / 9; // 20 degrees in radians
+            const oscillationSpeed = 0.02; // Speed of oscillation
+            const phaseOffset = circle.circleIndex * 0.3; // Phase offset between circles
+            
+            const oscillationOffset = Math.sin(animationTime * oscillationSpeed + phaseOffset) * oscillationAmplitude;
+            
+            // Center the gap at bottom (π/2) plus oscillation
+            const gapCenter = Math.PI / 2 + oscillationOffset;
+            const gapStart = gapCenter - (circle.baseGapSize / 2);
+            const gapEnd = gapStart + circle.baseGapSize;
+            
+            return { gapStart, gapEnd };
+        }
+        
+        // Draw circles
+        function drawCircles() {
+            circles.forEach((circle, index) => {
+                if (!circle.active) return;
+                
+                // Get current gap position (actively oscillating)
+                const gapPos = getGapPosition(circle);
+                
+                const intensity = 1 - (index / totalCircles) * 0.7;
+                
+                // Draw circle segments (avoiding the gap)
+                ctx.strokeStyle = `hsla(${circle.hue}, 80%, ${60 * intensity}%, ${circle.opacity})`;
+                ctx.lineWidth = 3;
+                ctx.shadowColor = ctx.strokeStyle;
+                ctx.shadowBlur = 8;
+                
+                // Draw the circle in segments to create the gap
+                ctx.beginPath();
+                
+                // First segment: from 0 to gap start
+                if (gapPos.gapStart > 0) {
+                    ctx.arc(centerX, centerY, circle.radius, 0, gapPos.gapStart);
+                }
+                
+                ctx.stroke();
+                
+                // Second segment: from gap end to 2π
+                if (gapPos.gapEnd < 2 * Math.PI) {
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, circle.radius, gapPos.gapEnd, 2 * Math.PI);
+                    ctx.stroke();
+                }
+                
+                // Draw gap indicators (small dots)
+                const gapStartX = centerX + circle.radius * Math.cos(gapPos.gapStart);
+                const gapStartY = centerY + circle.radius * Math.sin(gapPos.gapStart);
+                const gapEndX = centerX + circle.radius * Math.cos(gapPos.gapEnd);
+                const gapEndY = centerY + circle.radius * Math.sin(gapPos.gapEnd);
+                
+                ctx.fillStyle = `hsla(${circle.hue}, 100%, 80%, 0.8)`;
+                ctx.shadowBlur = 12;
+                
+                ctx.beginPath();
+                ctx.arc(gapStartX, gapStartY, 4, 0, 2 * Math.PI);
+                ctx.fill();
+                
+                ctx.beginPath();
+                ctx.arc(gapEndX, gapEndY, 4, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+            
+            ctx.shadowBlur = 0;
+        }
+        
+        // Draw ball with trail
+        function drawBall() {
+            // Draw trail
+            ball.trail.forEach((point, index) => {
+                const alpha = (index / ball.trail.length) * 0.5;
+                const size = ball.radius * (index / ball.trail.length);
+                
+                ctx.fillStyle = `rgba(255, 100, 0, ${alpha})`;
+                ctx.shadowColor = 'rgba(255, 100, 0, 0.8)';
+                ctx.shadowBlur = 5;
+                
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, size, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+            
+            // Draw main ball
+            const gradient = ctx.createRadialGradient(
+                ball.x - 2, ball.y - 2, 0,
+                ball.x, ball.y, ball.radius
+            );
+            gradient.addColorStop(0, '#ffffff');
+            gradient.addColorStop(0.4, '#ffaa00');
+            gradient.addColorStop(1, '#ff4400');
+            
+            ctx.fillStyle = gradient;
+            ctx.shadowColor = '#ff6600';
+            ctx.shadowBlur = 20;
+            
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            ctx.shadowBlur = 0;
+        }
+        
+        // Update ball trail
+        function updateBallTrail() {
+            ball.trail.push({ x: ball.x, y: ball.y });
+            if (ball.trail.length > 15) {
+                ball.trail.shift();
+            }
+        }
+        
+        // Check collision with circles
+        function checkCircleCollisions() {
+            const ballDistanceFromCenter = Math.sqrt(
+                (ball.x - centerX) ** 2 + (ball.y - centerY) ** 2
+            );
+            
+            circles.forEach((circle, index) => {
+                if (!circle.active) return;
+                
+                const distDiff = Math.abs(ballDistanceFromCenter - circle.radius);
+                
+                // Check if ball is crossing this circle
+                if (distDiff <= ball.radius) {
+                    // Get current gap position (actively oscillating)
+                    const gapPos = getGapPosition(circle);
+                    
+                    // Calculate ball angle relative to center
+                    const ballAngle = Math.atan2(ball.y - centerY, ball.x - centerX);
+                    let normalizedAngle = ballAngle < 0 ? ballAngle + 2 * Math.PI : ballAngle;
+                    
+                    // Check if ball is in the gap
+                    let inGap = false;
+                    if (gapPos.gapEnd > gapPos.gapStart) {
+                        inGap = normalizedAngle >= gapPos.gapStart && normalizedAngle <= gapPos.gapEnd;
+                    } else {
+                        // Gap wraps around 0
+                        inGap = normalizedAngle >= gapPos.gapStart || normalizedAngle <= gapPos.gapEnd;
+                    }
+                    
+                    if (inGap) {
+                        // Ball passed through gap - remove circle (NO SPEED INCREASE)
+                        circle.active = false;
+                        circle.opacity = 0;
+                        breakthroughCount++;
+                        
+                        updateInfo();
+                    } else {
+                        // Ball hit solid part of circle - bounce
+                        const dx = ball.x - centerX;
+                        const dy = ball.y - centerY;
+                        const distance = Math.sqrt(dx ** 2 + dy ** 2);
+                        
+                        if (distance > 0) {
+                            const normalX = dx / distance;
+                            const normalY = dy / distance;
+                            
+                            // Reflect velocity
+                            const dotProduct = ball.vx * normalX + ball.vy * normalY;
+                            ball.vx -= 2 * dotProduct * normalX;
+                            ball.vy -= 2 * dotProduct * normalY;
+                            
+                            // Move ball away from circle
+                            if (ballDistanceFromCenter > circle.radius) {
+                                ball.x = centerX + normalX * (circle.radius + ball.radius + 2);
+                                ball.y = centerY + normalY * (circle.radius + ball.radius + 2);
+                            } else {
+                                ball.x = centerX + normalX * (circle.radius - ball.radius - 2);
+                                ball.y = centerY + normalY * (circle.radius - ball.radius - 2);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Check boundary collisions
+        function checkBoundaryCollisions() {
+            if (ball.x - ball.radius <= 0 || ball.x + ball.radius >= canvas.width) {
+                ball.vx = -ball.vx;
+                ball.x = Math.max(ball.radius, Math.min(canvas.width - ball.radius, ball.x));
+            }
+            
+            if (ball.y - ball.radius <= 0 || ball.y + ball.radius >= canvas.height) {
+                ball.vy = -ball.vy;
+                ball.y = Math.max(ball.radius, Math.min(canvas.height - ball.radius, ball.y));
+            }
+        }
+        
+        // Update ball position
+        function updateBall() {
+            // Apply gravity
+            ball.vy += ball.gravity;
+            
+            // Update position
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+            
+            updateBallTrail();
+            checkBoundaryCollisions();
+            checkCircleCollisions();
+        }
+        
+        // Update info display
+        function updateInfo() {
+            const remaining = circles.filter(c => c.active).length;
+            const progress = Math.round(((totalCircles - remaining) / totalCircles) * 100);
+            
+            document.getElementById('circlesLeft').textContent = remaining;
+            document.getElementById('speed').textContent = ball.speed.toFixed(1);
+            document.getElementById('breakthroughs').textContent = breakthroughCount;
+            document.getElementById('progress').textContent = progress + '%';
+            document.getElementById('progressFill').style.width = progress + '%';
+            
+            if (remaining === 0) {
+                setTimeout(() => {
+                    alert('🎉 Congratulations! All circles eliminated!');
+                }, 100);
+            }
+        }
+        
+        // Animation loop
+        function animate() {
+            // Update animation time for oscillation
+            animationTime++;
+            
+            // Clear canvas with fade effect
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            updateBall();
+            drawCircles();
+            drawBall();
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // Reset simulation
+        function resetSimulation() {
+            ball.x = canvas.width / 2;
+            ball.y = canvas.height / 2;
+            ball.vx = 3;
+            ball.vy = 2;
+            ball.speed = 3;
+            ball.trail = [];
+            ball.gravity = 0.15;
+            breakthroughCount = 0;
+            animationTime = 0; // Reset animation time
+            
+            initializeCircles();
+            updateInfo();
+        }
+        
+        // Initialize and start
+        initializeCircles();
+        updateInfo();
+        animate();
+    </script>
+</body>
+</html>
